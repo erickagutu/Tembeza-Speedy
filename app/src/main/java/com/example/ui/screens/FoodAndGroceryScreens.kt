@@ -96,7 +96,7 @@ fun FoodMarketplaceScreen(
     var deliveryAddress by remember(gpsLabel) { mutableStateOf(gpsLabel) }
     var instructions by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf("mpesa") }
-    var mpesaPhone by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254712345678" } ?: "+254712345678") }
+    var mpesaPhone by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254724017554" } ?: "+254724017554") }
 
     Scaffold(
         topBar = {
@@ -295,7 +295,7 @@ fun GroceryAndShopperScreen(
     var deliveryAddress by remember(gpsLabel) { mutableStateOf(gpsLabel) }
     var couponCode by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf("mpesa") }
-    var mpesaPhone by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254712345678" } ?: "+254712345678") }
+    var mpesaPhone by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254724017554" } ?: "+254724017554") }
 
     // Personal Shopper state
     var preferredStore by remember { mutableStateOf("Naivas / Quickmart / Local Market") }

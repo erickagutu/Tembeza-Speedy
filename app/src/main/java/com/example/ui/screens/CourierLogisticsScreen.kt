@@ -67,7 +67,7 @@ fun CourierLogisticsScreen(
     var stopsSummary by remember { mutableStateOf("1. Upper Hill Office\n2. Industrial Area Warehouse\n3. Mombasa Road Hub") }
     var stopCount by remember { mutableIntStateOf(3) }
     var billingMode by remember { mutableStateOf("mpesa") }
-    var mpesaPhone by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254712345678" } ?: "+254712345678") }
+    var mpesaPhone by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254724017554" } ?: "+254724017554") }
 
     val serviceKinds = listOf(
         "document" to "Document",

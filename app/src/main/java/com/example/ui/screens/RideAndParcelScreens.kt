@@ -96,7 +96,7 @@ fun RideHailingScreen(
     var scheduledRide by remember { mutableStateOf(false) }
     var scheduledTime by remember { mutableStateOf("Today 17:30 EAT") }
     var paymentMethod by remember { mutableStateOf("mpesa") }
-    var mpesaPhone by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254712345678" } ?: "+254712345678") }
+    var mpesaPhone by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254724017554" } ?: "+254724017554") }
 
     val estimatedFare = remember(vehicleType, distanceKm, pricingRules, isPeakHour) {
         FareEstimator.estimateRideFareKes(vehicleType, distanceKm.toDouble(), pricingRules, isPeakHour)
@@ -282,7 +282,7 @@ fun RideHailingScreen(
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (ride.driverId.isNotBlank()) {
-                                            OutlinedButton(onClick = { launchProtectedDialer(context, "+254700000000") }) {
+                                            OutlinedButton(onClick = { launchProtectedDialer(context, "+254724017554") }) {
                                                 Icon(Icons.Default.Call, contentDescription = null)
                                                 Spacer(Modifier.width(6.dp))
                                                 Text("Call Driver")
@@ -339,7 +339,7 @@ fun ParcelDeliveryScreen(
     var urgency by remember { mutableStateOf("express") }
     var fragileOrOversized by remember { mutableStateOf(false) }
     var paymentMethod by remember { mutableStateOf("mpesa") }
-    var mpesaPhone by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254712345678" } ?: "+254712345678") }
+    var mpesaPhone by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254724017554" } ?: "+254724017554") }
     var selectedPhotoName by remember { mutableStateOf<String?>(null) }
     var showProhibitedDialog by remember { mutableStateOf(false) }
 

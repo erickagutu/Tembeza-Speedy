@@ -8,6 +8,7 @@ import com.example.ai.TembezaAiAssistant
 import com.example.data.TembezaCustomerRepository
 import com.example.data.TembezaOperationsRepository
 import com.example.model.AppNotification
+import com.example.model.AuditLog
 import com.example.model.CartItem
 import com.example.model.CatalogProduct
 import com.example.model.CourierShipment
@@ -125,18 +126,39 @@ class TembezaViewModel(
     val merchantOrders: StateFlow<UiState<List<FoodOrder>>> =
         opsRepo.observeMerchantOrders(currentUserId).toUiState("merchant orders")
 
-    // Admin streams only active if user is bootstrapped admin
+    // Admin streams only active if user is verified bootstrapped admin
     val adminUsers: StateFlow<UiState<List<UserAccount>>>? =
         if (isBootstrappedAdmin) opsRepo.observeAllUsers().toUiState("all users") else null
 
     val adminRiders: StateFlow<UiState<List<RiderProfile>>>? =
         if (isBootstrappedAdmin) opsRepo.observeAllRiders().toUiState("all riders") else null
 
+    val adminMerchants: StateFlow<UiState<List<Merchant>>>? =
+        if (isBootstrappedAdmin) opsRepo.observeAllMerchantsAdmin().toUiState("all merchants") else null
+
+    val adminRides: StateFlow<UiState<List<RideRequest>>>? =
+        if (isBootstrappedAdmin) opsRepo.observeAllRidesAdmin().toUiState("all rides") else null
+
+    val adminFoodOrders: StateFlow<UiState<List<FoodOrder>>>? =
+        if (isBootstrappedAdmin) opsRepo.observeAllFoodOrdersAdmin().toUiState("all food orders") else null
+
+    val adminParcels: StateFlow<UiState<List<ParcelOrder>>>? =
+        if (isBootstrappedAdmin) opsRepo.observeAllParcelsAdmin().toUiState("all parcels") else null
+
+    val adminCouriers: StateFlow<UiState<List<CourierShipment>>>? =
+        if (isBootstrappedAdmin) opsRepo.observeAllCourierAdmin().toUiState("all couriers") else null
+
+    val adminTickets: StateFlow<UiState<List<SupportTicket>>>? =
+        if (isBootstrappedAdmin) opsRepo.observeAllSupportTickets().toUiState("all tickets") else null
+
     val adminWithdrawals: StateFlow<UiState<List<WithdrawalRequest>>>? =
         if (isBootstrappedAdmin) opsRepo.observeAllWithdrawals().toUiState("withdrawals") else null
 
     val adminPayments: StateFlow<UiState<List<PaymentRecord>>>? =
         if (isBootstrappedAdmin) opsRepo.observeAllPayments().toUiState("all payments") else null
+
+    val adminAuditLogs: StateFlow<UiState<List<AuditLog>>>? =
+        if (isBootstrappedAdmin) opsRepo.observeAuditLogs().toUiState("audit logs") else null
 
     // Local session UI state
     private val _selectedMerchantProducts = MutableStateFlow<UiState<List<CatalogProduct>>>(UiState.Success(emptyList()))
@@ -471,7 +493,23 @@ class TembezaViewModel(
     fun adminInitializeMarketplace() {
         viewModelScope.launch {
             opsRepo.adminInitializeKenyanMarketplace()
-                .onSuccess { _statusBanner.value = "Kenyan marketplace, menus & pricing rules seeded in Firestore!" }
+                .onSuccess { _statusBanner.value = "Full demo data seeded: 8 riders/drivers, 7 stores (32 items), rides, food order, 3 parcels, courier & promos!" }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun adminUpdateUserStatus(targetUid: String, status: String) {
+        viewModelScope.launch {
+            opsRepo.adminUpdateUserAccountStatus(targetUid, status)
+                .onSuccess { _statusBanner.value = "User status updated to $status." }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun adminGrantRole(targetUid: String, roleKey: String) {
+        viewModelScope.launch {
+            opsRepo.adminGrantRoleToUser(targetUid, roleKey)
+                .onSuccess { _statusBanner.value = "Granted $roleKey role." }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -480,6 +518,78 @@ class TembezaViewModel(
         viewModelScope.launch {
             opsRepo.adminApproveRider(riderId, approve)
                 .onSuccess { _statusBanner.value = if (approve) "Rider approved!" else "Rider suspended." }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun adminToggleRiderOnline(riderId: String, online: Boolean) {
+        viewModelScope.launch {
+            opsRepo.adminToggleRiderOnline(riderId, online)
+                .onSuccess { _statusBanner.value = if (online) "Rider set ONLINE." else "Rider set OFFLINE." }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun adminUpdateMerchant(merchantId: String, status: String, storeOpen: Boolean) {
+        viewModelScope.launch {
+            opsRepo.adminUpdateMerchant(merchantId, status, storeOpen)
+                .onSuccess { _statusBanner.value = "Store updated ($status, open=$storeOpen)." }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun adminUpdateRideStatus(rideId: String, status: String) {
+        viewModelScope.launch {
+            opsRepo.updateRideStatus(rideId, status)
+                .onSuccess { _statusBanner.value = "Ride set to $status." }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun adminUpdateFoodStatus(orderId: String, status: String) {
+        viewModelScope.launch {
+            opsRepo.updateMerchantOrderStatus(orderId, status, 25L)
+                .onSuccess { _statusBanner.value = "Food order set to $status." }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun adminUpdateParcelStatus(parcelId: String, status: String) {
+        viewModelScope.launch {
+            opsRepo.adminUpdateParcelStatus(parcelId, status)
+                .onSuccess { _statusBanner.value = "Parcel set to $status." }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun adminUpdateCourierStatus(shipmentId: String, status: String) {
+        viewModelScope.launch {
+            opsRepo.adminUpdateCourierStatus(shipmentId, status)
+                .onSuccess { _statusBanner.value = "Courier shipment set to $status." }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun adminUpdatePaymentStatus(paymentId: String, status: String) {
+        viewModelScope.launch {
+            opsRepo.adminUpdatePaymentStatus(paymentId, status)
+                .onSuccess { _statusBanner.value = "Payment marked $status." }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun adminUpdateWithdrawalStatus(requestId: String, status: String) {
+        viewModelScope.launch {
+            opsRepo.adminUpdateWithdrawalStatus(requestId, status)
+                .onSuccess { _statusBanner.value = "Withdrawal marked $status." }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun adminUpdateTicketStatus(ticketId: String, status: String) {
+        viewModelScope.launch {
+            opsRepo.adminUpdateTicketStatus(ticketId, status)
+                .onSuccess { _statusBanner.value = "Support ticket marked $status." }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -498,6 +608,14 @@ class TembezaViewModel(
         viewModelScope.launch {
             opsRepo.adminCreatePromotion(code, title, discountKes, minOrderKes)
                 .onSuccess { _statusBanner.value = "Promo $code published." }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun adminTogglePromo(code: String, active: Boolean) {
+        viewModelScope.launch {
+            opsRepo.adminTogglePromotion(code, active)
+                .onSuccess { _statusBanner.value = "Promo $code set active=$active." }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }

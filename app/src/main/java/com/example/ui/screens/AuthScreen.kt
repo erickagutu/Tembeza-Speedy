@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Button
@@ -30,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +58,8 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.core.TembezaStrings
 import com.example.data.attemptAutoSignIn
+import com.example.data.copyToClipboardWithToast
+import com.example.data.getAppSigningInfo
 import com.example.data.onGoogleSignInClicked
 import com.example.ui.theme.MpesaGreen
 import com.example.ui.theme.TembezaBlack
@@ -74,6 +78,7 @@ fun AuthScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var lang by remember { mutableStateOf("en") }
     val strings = remember(lang) { TembezaStrings.forLanguage(lang) }
+    val signingInfo = remember(context) { getAppSigningInfo(context) }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -218,11 +223,55 @@ fun AuthScreen(
                     }
 
                     if (!errorMessage.isNullOrBlank()) {
-                        Text(
-                            text = errorMessage!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.errorContainer)
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                text = errorMessage!!,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            if (signingInfo != null) {
+                                Text(
+                                    text = "Package: ${signingInfo.packageName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    text = "SHA-1: ${signingInfo.sha1}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    text = "SHA-256: ${signingInfo.sha256}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = { copyToClipboardWithToast(context, "SHA-1", signingInfo.sha1) },
+                                        modifier = Modifier.weight(1f).testTag("copy_sha1_button")
+                                    ) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text("Copy SHA-1", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { copyToClipboardWithToast(context, "SHA-256", signingInfo.sha256) },
+                                        modifier = Modifier.weight(1f).testTag("copy_sha256_button")
+                                    ) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text("Copy SHA-256", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     Button(
@@ -243,6 +292,7 @@ fun AuthScreen(
                                 scope = scope,
                                 onAuthCancelled = {
                                     isLoading = false
+                                    errorMessage = "Sign-in was cancelled or rejected. If you didn't dismiss it, this APK's SHA-1 signing certificate is not registered in Firebase Console."
                                 }
                             )
                         },

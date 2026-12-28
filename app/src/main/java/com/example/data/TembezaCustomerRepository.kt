@@ -1,6 +1,7 @@
 package com.example.data
 
 import com.example.core.OperationType
+import com.example.core.TembezaConfig
 import com.example.core.handleFirestoreError
 import com.example.model.AppNotification
 import com.example.model.CartItem
@@ -38,7 +39,7 @@ class TembezaCustomerRepository(
         auth.currentUser?.uid ?: throw IllegalStateException("Please sign in with Google first.")
 
     private fun isBootstrappedAdminEmail(): Boolean =
-        auth.currentUser?.email == "agootooz@gmail.com" && auth.currentUser?.isEmailVerified == true
+        TembezaConfig.isVerifiedAdminEmail(auth.currentUser?.email, auth.currentUser?.isEmailVerified == true)
 
     suspend fun ensureUserProfileAndWallet(): Result<UserAccount> =
         try {
@@ -59,7 +60,7 @@ class TembezaCustomerRepository(
                     "userId" to uid,
                     "fullName" to displayName.take(80),
                     "email" to (user.email ?: "").take(120),
-                    "phoneNumber" to (user.phoneNumber ?: "").take(24),
+                    "phoneNumber" to (user.phoneNumber?.takeIf { it.isNotBlank() } ?: TembezaConfig.DEFAULT_CONTACT_PHONE).take(24),
                     "preferredLanguage" to "en",
                     "activeRole" to "customer",
                     "approvedRoles" to initialRoles,

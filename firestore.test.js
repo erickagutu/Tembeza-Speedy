@@ -305,3 +305,36 @@ test("Multi-restaurant food orders and wallets enforce strict zero-trust control
     })
   );
 });
+
+test("Verified gimaniart@gmail.com admin can seed demo riders and manage tickets; unverified is denied", async () => {
+  const spoofDb = testEnv.authenticatedContext("spoof_gimani", {
+    email: "gimaniart@gmail.com",
+    email_verified: false,
+  }).firestore();
+  const gimaniAdminDb = testEnv.authenticatedContext("gimani_admin", {
+    email: "gimaniart@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  const demoRiderPayload = {
+    userId: "demo_boda_1",
+    fullName: "Brian Kiprop",
+    phoneNumber: "+254724017554",
+    vehicleType: "boda",
+    plateNumber: "KMFA 482Q",
+    vehicleModel: "Boxer BM 150",
+    onboardingStatus: "approved",
+    online: true,
+    currentZone: "Westlands, Nairobi",
+    rating: 4.9,
+    completedTrips: 312,
+    createdAt: pastTime(5000),
+    updatedAt: pastTime(5000),
+  };
+
+  await assertFails(spoofDb.collection("rider_profiles").doc("demo_boda_1").set(demoRiderPayload));
+  await assertSucceeds(gimaniAdminDb.collection("rider_profiles").doc("demo_boda_1").set(demoRiderPayload));
+  await assertSucceeds(gimaniAdminDb.collection("rider_profiles").get());
+  await assertSucceeds(gimaniAdminDb.collection("audit_logs").get());
+});
+

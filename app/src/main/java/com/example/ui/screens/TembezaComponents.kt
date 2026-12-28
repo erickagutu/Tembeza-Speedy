@@ -225,7 +225,7 @@ private fun fetchLastGpsLocation(context: Context, onResult: (String) -> Unit) {
 }
 
 fun launchProtectedDialer(context: Context, phoneNumber: String) {
-    val sanitized = phoneNumber.filter { it.isDigit() || it == '+' }.ifBlank { "+254700000000" }
+    val sanitized = phoneNumber.filter { it.isDigit() || it == '+' }.ifBlank { "+254724017554" }
     val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$sanitized"))
     context.startActivity(intent)
 }

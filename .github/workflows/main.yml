@@ -1,4 +1,3 @@
-
 name: Build Tembeza Chap Chap APK
 
 on:
@@ -27,18 +26,31 @@ jobs:
       - name: Make Gradle executable
         run: chmod +x ./gradlew
 
-      - name: Generate debug keystore
+      - name: Prepare debug keystore (preserves Firebase Google Sign-In SHA-1)
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          keytool -genkeypair \
-            -v \
-            -keystore debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "Decoding debug.keystore from GitHub secret DEBUG_KEYSTORE_BASE64"
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+          elif [ -f debug.keystore.base64 ]; then
+            echo "Decoding debug.keystore from repository debug.keystore.base64"
+            base64 -d < debug.keystore.base64 > debug.keystore
+          else
+            echo "::warning::debug.keystore.base64 missing; generating a new keystore. You MUST register the SHA-1/SHA-256 below in Firebase Console for Google Sign-In to work."
+            keytool -genkeypair \
+              -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          echo "=== APK Signing Certificate Fingerprints ==="
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5

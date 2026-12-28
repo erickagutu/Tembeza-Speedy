@@ -1,11 +1,13 @@
 package com.example.data
 
 import com.example.core.OperationType
+import com.example.core.TembezaConfig
 import com.example.core.handleFirestoreError
 import com.example.integrations.FareEstimator
 import com.example.model.AuditLog
 import com.example.model.CourierShipment
 import com.example.model.FoodOrder
+import com.example.model.GroceryOrder
 import com.example.model.Merchant
 import com.example.model.ParcelOrder
 import com.example.model.PaymentRecord
@@ -72,7 +74,7 @@ class TembezaOperationsRepository(
         db.collection("food_orders").whereEqualTo("merchantOwnerId", ownerId).snapshots()
             .map { it.toObjects(FoodOrder::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
 
-    // Admin streams (requires bootstrapped admin agootooz@gmail.com or /admins)
+    // Admin streams (requires verified bootstrapped admin: agootooz@gmail.com or gimaniart@gmail.com)
     fun observeAllUsers(): Flow<List<UserAccount>> =
         db.collection("users").snapshots()
             .map { it.toObjects(UserAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
@@ -80,6 +82,30 @@ class TembezaOperationsRepository(
     fun observeAllRiders(): Flow<List<RiderProfile>> =
         db.collection("rider_profiles").snapshots()
             .map { it.toObjects(RiderProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+
+    fun observeAllMerchantsAdmin(): Flow<List<Merchant>> =
+        db.collection("merchants").snapshots()
+            .map { it.toObjects(Merchant::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+
+    fun observeAllRidesAdmin(): Flow<List<RideRequest>> =
+        db.collection("ride_requests").snapshots()
+            .map { it.toObjects(RideRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+
+    fun observeAllFoodOrdersAdmin(): Flow<List<FoodOrder>> =
+        db.collection("food_orders").snapshots()
+            .map { it.toObjects(FoodOrder::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+
+    fun observeAllGroceryOrdersAdmin(): Flow<List<GroceryOrder>> =
+        db.collection("grocery_orders").snapshots()
+            .map { it.toObjects(GroceryOrder::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+
+    fun observeAllParcelsAdmin(): Flow<List<ParcelOrder>> =
+        db.collection("parcel_orders").snapshots()
+            .map { it.toObjects(ParcelOrder::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+
+    fun observeAllCourierAdmin(): Flow<List<CourierShipment>> =
+        db.collection("courier_shipments").snapshots()
+            .map { it.toObjects(CourierShipment::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
 
     fun observeAllWithdrawals(): Flow<List<WithdrawalRequest>> =
         db.collection("withdrawal_requests").snapshots()
@@ -169,7 +195,7 @@ class TembezaOperationsRepository(
             mapOf(
                 "driverId" to uid,
                 "driverName" to driverName.ifBlank { "Tembeza Driver" }.take(80),
-                "vehiclePlate" to vehiclePlate.ifBlank { "KMFA 001A" }.take(20),
+                "vehiclePlate" to vehiclePlate.ifBlank { "KMFA 482Q" }.take(20),
                 "status" to "matched",
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -268,7 +294,10 @@ class TembezaOperationsRepository(
         etaMinutes: Long
     ): Result<String> = try {
         val uid = requireUserId()
-        val isBootstrappedAdmin = auth.currentUser?.email == "agootooz@gmail.com" && auth.currentUser?.isEmailVerified == true
+        val isBootstrappedAdmin = TembezaConfig.isVerifiedAdminEmail(
+            auth.currentUser?.email,
+            auth.currentUser?.isEmailVerified == true
+        )
         val docRef = db.collection("merchants").document()
         docRef.set(
             mapOf(
@@ -345,14 +374,46 @@ class TembezaOperationsRepository(
         Result.failure(e)
     }
 
-    // Admin actions with immutable AuditLog
+    // ---- FULL ADMIN MANAGEMENT ACTIONS (with immutable AuditLog) ----
+
+    suspend fun adminUpdateUserAccountStatus(targetUid: String, status: String): Result<Unit> = try {
+        val uid = requireUserId()
+        db.collection("users").document(targetUid).update(
+            mapOf("accountStatus" to status, "updatedAt" to FieldValue.serverTimestamp())
+        ).await()
+        writeAuditLog(uid, "user_status_$status", "users/$targetUid", "Admin set user status to $status")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "users/$targetUid")
+        Result.failure(e)
+    }
+
+    suspend fun adminGrantRoleToUser(targetUid: String, roleKey: String): Result<Unit> = try {
+        val uid = requireUserId()
+        db.collection("users").document(targetUid).update(
+            mapOf(
+                "approvedRoles" to FieldValue.arrayUnion(roleKey),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        writeAuditLog(uid, "grant_role_$roleKey", "users/$targetUid", "Admin granted role $roleKey")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "users/$targetUid")
+        Result.failure(e)
+    }
+
     suspend fun adminApproveRider(riderId: String, approve: Boolean): Result<Unit> = try {
         val uid = requireUserId()
         val newStatus = if (approve) "approved" else "suspended"
         db.collection("rider_profiles").document(riderId).update(
             mapOf("onboardingStatus" to newStatus, "updatedAt" to FieldValue.serverTimestamp())
         ).await()
-        if (approve) {
+        if (approve && !riderId.startsWith("demo_")) {
             db.collection("users").document(riderId).update(
                 mapOf(
                     "approvedRoles" to FieldValue.arrayUnion("rider", "driver", "shopper"),
@@ -366,6 +427,113 @@ class TembezaOperationsRepository(
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.UPDATE, "rider_profiles/$riderId")
+        Result.failure(e)
+    }
+
+    suspend fun adminToggleRiderOnline(riderId: String, online: Boolean): Result<Unit> = try {
+        val uid = requireUserId()
+        db.collection("rider_profiles").document(riderId).update(
+            mapOf("online" to online, "updatedAt" to FieldValue.serverTimestamp())
+        ).await()
+        writeAuditLog(uid, "rider_online_toggle", "rider_profiles/$riderId", "Admin set rider online=$online")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "rider_profiles/$riderId")
+        Result.failure(e)
+    }
+
+    suspend fun adminUpdateMerchant(merchantId: String, status: String, storeOpen: Boolean): Result<Unit> = try {
+        val uid = requireUserId()
+        db.collection("merchants").document(merchantId).update(
+            mapOf(
+                "verificationStatus" to status,
+                "storeOpen" to storeOpen,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        writeAuditLog(uid, "merchant_update", "merchants/$merchantId", "Admin set merchant status=$status, open=$storeOpen")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "merchants/$merchantId")
+        Result.failure(e)
+    }
+
+    suspend fun adminUpdateParcelStatus(parcelId: String, status: String): Result<Unit> = try {
+        val uid = requireUserId()
+        db.collection("parcel_orders").document(parcelId).update(
+            mapOf("status" to status, "updatedAt" to FieldValue.serverTimestamp())
+        ).await()
+        writeAuditLog(uid, "parcel_status_$status", "parcel_orders/$parcelId", "Admin updated parcel status to $status")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "parcel_orders/$parcelId")
+        Result.failure(e)
+    }
+
+    suspend fun adminUpdateCourierStatus(shipmentId: String, status: String): Result<Unit> = try {
+        val uid = requireUserId()
+        db.collection("courier_shipments").document(shipmentId).update(
+            mapOf("status" to status, "updatedAt" to FieldValue.serverTimestamp())
+        ).await()
+        writeAuditLog(uid, "courier_status_$status", "courier_shipments/$shipmentId", "Admin updated courier status to $status")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "courier_shipments/$shipmentId")
+        Result.failure(e)
+    }
+
+    suspend fun adminUpdatePaymentStatus(paymentId: String, status: String, mpesaRef: String? = null): Result<Unit> = try {
+        val uid = requireUserId()
+        val updates = mutableMapOf<String, Any>(
+            "status" to status,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        if (!mpesaRef.isNullOrBlank()) {
+            updates["mpesaReference"] = mpesaRef.trim().take(60)
+        }
+        db.collection("payments").document(paymentId).update(updates).await()
+        writeAuditLog(uid, "payment_status_$status", "payments/$paymentId", "Admin set payment status=$status")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "payments/$paymentId")
+        Result.failure(e)
+    }
+
+    suspend fun adminUpdateWithdrawalStatus(requestId: String, status: String): Result<Unit> = try {
+        val uid = requireUserId()
+        db.collection("withdrawal_requests").document(requestId).update(
+            mapOf("status" to status, "updatedAt" to FieldValue.serverTimestamp())
+        ).await()
+        writeAuditLog(uid, "withdrawal_$status", "withdrawal_requests/$requestId", "Admin set withdrawal status=$status")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "withdrawal_requests/$requestId")
+        Result.failure(e)
+    }
+
+    suspend fun adminUpdateTicketStatus(ticketId: String, status: String): Result<Unit> = try {
+        val uid = requireUserId()
+        db.collection("support_tickets").document(ticketId).update(
+            mapOf("status" to status, "updatedAt" to FieldValue.serverTimestamp())
+        ).await()
+        writeAuditLog(uid, "ticket_$status", "support_tickets/$ticketId", "Admin set ticket status=$status")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "support_tickets/$ticketId")
         Result.failure(e)
     }
 
@@ -423,12 +591,30 @@ class TembezaOperationsRepository(
         Result.failure(e)
     }
 
+    suspend fun adminTogglePromotion(code: String, active: Boolean): Result<Unit> = try {
+        val uid = requireUserId()
+        db.collection("promotions").document(code).update("active", active).await()
+        writeAuditLog(uid, "toggle_promo", "promotions/$code", "Admin set promo $code active=$active")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "promotions/$code")
+        Result.failure(e)
+    }
+
     /**
-     * Admin-only marketplace initializer: populates live Kenyan merchants, menus, and pricing rules
-     * into Cloud Firestore so real multi-restaurant and grocery workflows operate against Firestore.
+     * Admin-only full Kenyan Demo Data Seeder:
+     * Seeds Pricing Rules, Boda Boda Motorcycle Riders, Taxi Drivers, Restaurants + Menus,
+     * Supermarkets + Shopping Items, Sample Rides, Food Orders, Parcel Deliveries,
+     * Courier Shipments, Support Ticket, and Promotions using +254724017554 & gimaniart@gmail.com.
      */
     suspend fun adminInitializeKenyanMarketplace(): Result<Unit> = try {
         val uid = requireUserId()
+        val demoPhone = TembezaConfig.DEFAULT_CONTACT_PHONE
+        val demoEmail = TembezaConfig.DEFAULT_CONTACT_EMAIL
+
+        // 1. Dynamic KES Pricing Rules
         for (rule in FareEstimator.defaultRules()) {
             db.collection("pricing_rules").document(rule.id).set(
                 mapOf(
@@ -445,42 +631,138 @@ class TembezaOperationsRepository(
             ).await()
         }
 
+        // 2. Demo Boda Boda Motorcycle Riders & Car Taxi Drivers (+254724017554)
+        data class DemoRiderSeed(
+            val id: String, val name: String, val type: String, val plate: String,
+            val model: String, val zone: String, val status: String, val online: Boolean,
+            val rating: Double, val trips: Long
+        )
+        val demoRiders = listOf(
+            DemoRiderSeed("demo_boda_1", "Brian Kiprop", "boda", "KMFA 482Q", "Boxer BM 150", "Westlands, Nairobi", "approved", true, 4.9, 312L),
+            DemoRiderSeed("demo_boda_2", "Juma Otieno", "boda", "KMEU 719J", "TVS HLX 150", "Nairobi CBD", "approved", true, 4.8, 245L),
+            DemoRiderSeed("demo_boda_3", "Samuel Mwangi", "boda", "KMGB 204K", "Honda Ace 125", "Kilimani, Nairobi", "approved", true, 4.9, 418L),
+            DemoRiderSeed("demo_boda_4", "Peter Njoroge", "boda", "KMDR 915M", "Skygo 150", "Kasarani, Nairobi", "approved", false, 4.7, 129L),
+            DemoRiderSeed("demo_boda_pending", "Kevin Mutua (Pending KYC)", "boda", "KMHE 661P", "Boxer X125", "South B, Nairobi", "pending", false, 5.0, 0L),
+            DemoRiderSeed("demo_taxi_1", "Grace Wanjiru", "car", "KDG 412J", "Toyota Axio (Silver)", "Westlands, Nairobi", "approved", true, 4.9, 524L),
+            DemoRiderSeed("demo_taxi_2", "Hassan Abdullahi", "car", "KCX 889P", "Mazda Demio (White)", "JKIA / Mombasa Rd", "approved", true, 4.8, 390L),
+            DemoRiderSeed("demo_taxi_3", "Dennis Omondi", "car", "KDH 105T", "Toyota Fielder (Black)", "Karen / Lavington", "approved", true, 4.9, 287L)
+        )
+        for (r in demoRiders) {
+            db.collection("rider_profiles").document(r.id).set(
+                mapOf(
+                    "userId" to r.id,
+                    "fullName" to r.name,
+                    "phoneNumber" to demoPhone,
+                    "vehicleType" to r.type,
+                    "plateNumber" to r.plate,
+                    "vehicleModel" to r.model,
+                    "nationalIdNumber" to "KE-${(20000000 + r.trips)}",
+                    "drivingLicenceNumber" to "NTSA-${r.plate.replace(" ", "")}",
+                    "insurancePolicy" to "PSV-KE-2026-${r.id.takeLast(3).uppercase()}",
+                    "nextOfKinName" to "Gimani Dispatch Desk",
+                    "nextOfKinPhone" to demoPhone,
+                    "mpesaPayoutPhone" to demoPhone,
+                    "onboardingStatus" to r.status,
+                    "online" to r.online,
+                    "currentZone" to r.zone,
+                    "rating" to r.rating,
+                    "completedTrips" to r.trips,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+
+        // 3. Restaurants & Menus + Supermarkets & Kenyan Shopping Items
+        data class SeedProduct(val title: String, val desc: String, val cat: String, val price: Long, val stock: Long)
+        data class SeedMerchant(
+            val id: String, val name: String, val type: String, val category: String,
+            val zone: String, val fee: Long, val eta: Long, val rating: Double,
+            val products: List<SeedProduct>
+        )
+
         val seedMerchants = listOf(
-            Triple("nyama_mama_westlands", "Nyama Mama Express", "restaurant") to listOf(
-                Triple("Nyama Choma Platter", "Charcoal-grilled goat ribs with kachumbari", 1150L),
-                Triple("Pilau & Beef Stew", "Coastal spiced pilau rice with tender beef", 650L),
-                Triple("Chapati & Ndengu", "2 layered chapatis with coconut green grams", 380L)
+            SeedMerchant(
+                "nyama_mama_westlands", "Nyama Mama Express", "restaurant", "Kenyan & Grill", "Westlands, Nairobi", 150L, 30L, 4.9,
+                listOf(
+                    SeedProduct("Nyama Choma Platter", "Charcoal-grilled goat ribs with kachumbari & ugali", "Grill", 1150L, 35L),
+                    SeedProduct("Pilau & Beef Stew", "Coastal spiced pilau rice with tender beef stew", "Mains", 650L, 45L),
+                    SeedProduct("Chapati & Ndengu", "2 layered soft chapatis with coconut green grams", "Mains", 380L, 50L),
+                    SeedProduct("Fresh Passion Juice", "Chilled 500ml Kenyan passion juice", "Drinks", 220L, 60L)
+                )
             ),
-            Triple("kilimanjaro_cbd", "Kilimanjaro Jamia Kitchen", "restaurant") to listOf(
-                Triple("Chicken Biryani", "Aromatic Nairobi biryani with raita", 750L),
-                Triple("Ugali & Tilapia Fry", "Whole Lake Victoria tilapia & sukuma wiki", 890L),
-                Triple("Samosa Trio & Masala Chai", "Crispy beef samosas with Kenyan chai", 320L)
+            SeedMerchant(
+                "kilimanjaro_cbd", "Kilimanjaro Jamia Kitchen", "restaurant", "Swahili & Somali", "Nairobi CBD", 120L, 25L, 4.8,
+                listOf(
+                    SeedProduct("Chicken Biryani", "Aromatic Nairobi biryani with raita & kachumbari", "Biryani", 750L, 40L),
+                    SeedProduct("Ugali & Tilapia Fry", "Whole Lake Victoria tilapia & sukuma wiki", "Fish", 890L, 25L),
+                    SeedProduct("Beef Samosa Trio & Chai", "Crispy spiced beef samosas with Kenyan masala chai", "Snacks", 320L, 80L),
+                    SeedProduct("Kuku Choma Quarter", "Flame-grilled chicken with fries & coleslaw", "Grill", 550L, 40L)
+                )
             ),
-            Triple("naivas_westlands", "Naivas Fresh Market", "supermarket") to listOf(
-                Triple("Pembe Maize Meal 2kg", "Fortified Kenyan white sifted maize meal", 195L),
-                Triple("Brookside Fresh Milk 1L", "Pasteurized whole milk", 145L),
-                Triple("Keringet Water 5L", "Natural Kenyan highland spring water", 220L)
+            SeedMerchant(
+                "mama_oliech_kilimani", "Mama Oliech Kitchen", "restaurant", "Traditional Kenyan", "Kilimani, Nairobi", 150L, 35L, 4.8,
+                listOf(
+                    SeedProduct("Full Wet-Fry Tilapia", "Signature Kisumu wet-fry fish with brown ugali", "Fish", 1250L, 20L),
+                    SeedProduct("Kienyeji Chicken Stew", "Free-range chicken cooked in rich tomato-onion gravy", "Mains", 980L, 25L),
+                    SeedProduct("Managu & Ugali", "Traditional African nightshade greens with soft ugali", "Sides", 340L, 50L),
+                    SeedProduct("Mutura Sampler Pack", "Spiced Nairobi street-style mutura with kachumbari", "Grill", 450L, 35L)
+                )
             ),
-            Triple("kileleshwa_greens", "Kileleshwa Organic Grocer", "grocery") to listOf(
-                Triple("Hass Avocados (4 Pack)", "Ripe Murang'a export-grade avocados", 180L),
-                Triple("Fresh Sukuma & Spinach Bundle", "Farm-fresh Nairobi greens", 90L),
-                Triple("Kienyeji Eggs (Tray of 30)", "Free-range Kenyan farm eggs", 620L)
+            SeedMerchant(
+                "java_house_kileleshwa", "Java House Express", "restaurant", "Cafe & Breakfast", "Kileleshwa, Nairobi", 160L, 25L, 4.7,
+                listOf(
+                    SeedProduct("Kenyan AA Latte", "Freshly roasted highland espresso with steamed milk", "Coffee", 360L, 90L),
+                    SeedProduct("Java Full Breakfast", "Eggs, beef sausage, bacon, toast & home fries", "Breakfast", 920L, 30L),
+                    SeedProduct("Chicken Fajita Wrap", "Grilled chicken wrap with guacamole & salsa", "Lunch", 690L, 40L),
+                    SeedProduct("Double Choc Muffin", "Baked daily chocolate chip muffin", "Bakery", 290L, 50L)
+                )
+            ),
+            SeedMerchant(
+                "naivas_westlands", "Naivas Fresh Market", "supermarket", "Supermarket & Pantry", "Westlands, Nairobi", 120L, 35L, 4.8,
+                listOf(
+                    SeedProduct("Pembe Maize Meal 2kg", "Fortified Kenyan white sifted maize meal", "Unga & Grains", 195L, 120L),
+                    SeedProduct("Brookside Fresh Milk 1L", "Pasteurized whole dairy milk", "Dairy", 145L, 90L),
+                    SeedProduct("Keringet Water 5L", "Natural Kenyan highland spring water", "Beverages", 220L, 70L),
+                    SeedProduct("Festive White Bread 400g", "Fresh sliced family loaf", "Bakery", 65L, 100L),
+                    SeedProduct("Elianto Cooking Oil 2L", "Pure corn oil for frying & cooking", "Cooking Oil", 680L, 55L),
+                    SeedProduct("Ketepa Fahari Tea 250g", "Classic Kenyan loose leaf black tea", "Tea & Coffee", 240L, 80L)
+                )
+            ),
+            SeedMerchant(
+                "quickmart_kilimani", "Quickmart Kilimani", "supermarket", "Supermarket & Household", "Kilimani, Nairobi", 130L, 30L, 4.7,
+                listOf(
+                    SeedProduct("Kabras Sugar 2kg", "Locally milled Kenyan brown sugar", "Pantry", 340L, 85L),
+                    SeedProduct("Mwea Pishori Rice 2kg", "Fragrant Kenyan grade-1 pishori rice", "Unga & Grains", 420L, 65L),
+                    SeedProduct("Indomie Chicken (5 Pack)", "Instant noodles family bundle", "Snacks", 260L, 110L),
+                    SeedProduct("Blue Band Margarine 500g", "Classic breakfast spread", "Dairy", 295L, 60L),
+                    SeedProduct("Ariel Washing Powder 1kg", "Detergent for everyday laundry", "Household", 410L, 75L)
+                )
+            ),
+            SeedMerchant(
+                "kileleshwa_greens", "Kileleshwa Organic Grocer", "grocery", "Fresh Produce & Farm", "Kileleshwa, Nairobi", 100L, 30L, 4.9,
+                listOf(
+                    SeedProduct("Hass Avocados (4 Pack)", "Ripe Murang'a export-grade avocados", "Fruits", 180L, 60L),
+                    SeedProduct("Sukuma & Spinach Bundle", "Farm-fresh Nairobi leafy greens", "Vegetables", 90L, 90L),
+                    SeedProduct("Kienyeji Eggs (Tray of 30)", "Free-range Kenyan farm eggs", "Eggs & Dairy", 620L, 35L),
+                    SeedProduct("Ripe Tomatoes (1kg)", "Fresh red Roma tomatoes", "Vegetables", 130L, 80L),
+                    SeedProduct("Sweet Bananas (Bunch)", "Juicy Meru highland bananas", "Fruits", 160L, 50L)
+                )
             )
         )
 
-        for ((merchantMeta, products) in seedMerchants) {
-            val (mId, name, type) = merchantMeta
-            db.collection("merchants").document(mId).set(
+        for (m in seedMerchants) {
+            db.collection("merchants").document(m.id).set(
                 mapOf(
                     "ownerId" to uid,
-                    "businessName" to name,
-                    "merchantType" to type,
-                    "category" to if (type == "restaurant") "Kenyan & Grill" else "Fresh & Essentials",
-                    "zone" to "Nairobi",
+                    "businessName" to m.name,
+                    "merchantType" to m.type,
+                    "category" to m.category,
+                    "zone" to m.zone,
                     "openingHours" to "07:00 - 22:30",
-                    "deliveryFeeKes" to if (type == "restaurant") 150L else 120L,
-                    "etaMinutes" to if (type == "restaurant") 30L else 35L,
-                    "rating" to 4.8,
+                    "deliveryFeeKes" to m.fee,
+                    "etaMinutes" to m.eta,
+                    "rating" to m.rating,
                     "storeOpen" to true,
                     "verificationStatus" to "approved",
                     "commissionRatePct" to 15.0,
@@ -489,17 +771,17 @@ class TembezaOperationsRepository(
                 )
             ).await()
 
-            products.forEachIndexed { idx, (pTitle, pDesc, pPrice) ->
-                val pId = "${mId}_item_$idx"
-                db.collection("merchants").document(mId).collection("products").document(pId).set(
+            m.products.forEachIndexed { idx, prod ->
+                val pId = "${m.id}_item_$idx"
+                db.collection("merchants").document(m.id).collection("products").document(pId).set(
                     mapOf(
-                        "merchantId" to mId,
+                        "merchantId" to m.id,
                         "ownerId" to uid,
-                        "title" to pTitle,
-                        "description" to pDesc,
-                        "category" to if (type == "restaurant") "Meals" else "Pantry",
-                        "priceKes" to pPrice,
-                        "stockCount" to 40L,
+                        "title" to prod.title,
+                        "description" to prod.desc,
+                        "category" to prod.cat,
+                        "priceKes" to prod.price,
+                        "stockCount" to prod.stock,
                         "available" to true,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -508,18 +790,194 @@ class TembezaOperationsRepository(
             }
         }
 
-        db.collection("promotions").document("KARIBU200").set(
+        // 4. Sample Ride Requests (Boda & Taxi)
+        db.collection("ride_requests").document("demo_ride_boda_1").set(
             mapOf(
-                "code" to "KARIBU200",
-                "title" to "KES 200 off your first Nairobi grocery or food order",
-                "discountKes" to 200L,
-                "minOrderKes" to 600L,
-                "active" to true,
-                "createdAt" to FieldValue.serverTimestamp()
+                "customerId" to uid,
+                "customerName" to "Gimani Demo Customer",
+                "vehicleType" to "boda",
+                "pickupAddress" to "Sarit Centre, Westlands",
+                "destinationAddress" to "Kencom Stage, Nairobi CBD",
+                "distanceKm" to 5.4,
+                "estimatedFareKes" to 270L,
+                "paymentMethod" to "mpesa",
+                "paymentStatus" to "pending_verification",
+                "status" to "requested",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
             )
         ).await()
 
-        writeAuditLog(uid, "seed_kenyan_marketplace", "merchants/*", "Initialized Kenyan restaurants, groceries, pricing rules & promos")
+        db.collection("ride_requests").document("demo_ride_taxi_1").set(
+            mapOf(
+                "customerId" to uid,
+                "customerName" to "Gimani Demo Customer",
+                "vehicleType" to "car",
+                "pickupAddress" to "Yaya Centre, Kilimani",
+                "destinationAddress" to "JKIA Terminal 1A, Mombasa Rd",
+                "distanceKm" to 18.2,
+                "estimatedFareKes" to 1200L,
+                "paymentMethod" to "mpesa",
+                "paymentStatus" to "pending_verification",
+                "scheduledTime" to "Today 16:00 EAT",
+                "status" to "requested",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+
+        // 5. Sample Food Order
+        db.collection("food_orders").document("demo_food_order_1").set(
+            mapOf(
+                "customerId" to uid,
+                "customerName" to "Gimani Demo Customer",
+                "merchantId" to "nyama_mama_westlands",
+                "merchantName" to "Nyama Mama Express",
+                "merchantOwnerId" to uid,
+                "deliveryAddress" to "Westlands Commercial Centre",
+                "itemsSummary" to "1x Nyama Choma Platter, 2x Fresh Passion Juice",
+                "specialInstructions" to "Call $demoPhone at the gate",
+                "subtotalKes" to 1590L,
+                "deliveryFeeKes" to 150L,
+                "totalKes" to 1740L,
+                "paymentMethod" to "mpesa",
+                "paymentStatus" to "pending_verification",
+                "prepMinutes" to 25L,
+                "otpCode" to "4829",
+                "status" to "placed",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+
+        // 6. Sample Parcel Deliveries (using +254724017554)
+        db.collection("parcel_orders").document("demo_parcel_1").set(
+            mapOf(
+                "customerId" to uid,
+                "senderName" to "Gimani Art Studio",
+                "recipientName" to "Faith Njeri",
+                "recipientPhone" to demoPhone,
+                "pickupAddress" to "Westlands Arcade, Nairobi",
+                "destinationAddress" to "Upper Hill Plaza, Nairobi",
+                "parcelCategory" to "Documents",
+                "parcelDescription" to "Signed business contract envelope (sealed)",
+                "weightKg" to 0.5,
+                "urgency" to "express",
+                "fragileOrOversized" to false,
+                "estimatedFareKes" to 290L,
+                "paymentMethod" to "mpesa",
+                "paymentStatus" to "pending_verification",
+                "deliveryOtp" to "7314",
+                "status" to "requested",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+
+        db.collection("parcel_orders").document("demo_parcel_2").set(
+            mapOf(
+                "customerId" to uid,
+                "senderName" to "Gimani Art Studio",
+                "recipientName" to "David Kamau",
+                "recipientPhone" to demoPhone,
+                "pickupAddress" to "Kilimani Studio, Ring Rd",
+                "destinationAddress" to "Lavington Mall, Nairobi",
+                "parcelCategory" to "Electronics",
+                "parcelDescription" to "Framed canvas print + wireless tablet (handle gently)",
+                "weightKg" to 4.5,
+                "urgency" to "same_day",
+                "fragileOrOversized" to true,
+                "estimatedFareKes" to 420L,
+                "paymentMethod" to "cash",
+                "paymentStatus" to "cash_due",
+                "deliveryOtp" to "9052",
+                "status" to "awaiting_approval",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+
+        db.collection("parcel_orders").document("demo_parcel_3").set(
+            mapOf(
+                "customerId" to uid,
+                "senderName" to "Gimani Art Studio",
+                "recipientName" to "Mary Achieng",
+                "recipientPhone" to demoPhone,
+                "pickupAddress" to "Biashara Street, CBD",
+                "destinationAddress" to "Parklands 3rd Avenue",
+                "parcelCategory" to "Clothing",
+                "parcelDescription" to "Custom branded delivery uniforms (3 pcs)",
+                "weightKg" to 2.2,
+                "urgency" to "standard",
+                "fragileOrOversized" to false,
+                "estimatedFareKes" to 210L,
+                "paymentMethod" to "mpesa",
+                "paymentStatus" to "pending_verification",
+                "deliveryOtp" to "3186",
+                "status" to "requested",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+
+        // 7. Sample Courier Shipment
+        db.collection("courier_shipments").document("demo_courier_1").set(
+            mapOf(
+                "customerId" to uid,
+                "businessName" to "Gimani Art & Print Kenya",
+                "trackingNumber" to "TCC-202601",
+                "serviceKind" to "multi_stop",
+                "pickupLocation" to "Westlands Hub, Nairobi",
+                "stopsSummary" to "1. Upper Hill Towers\n2. Industrial Area Road C\n3. Karen Shopping Centre",
+                "stopCount" to 3L,
+                "billingMode" to "mpesa",
+                "estimatedTotalKes" to 710L,
+                "recipientOtp" to "6409",
+                "status" to "booked",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+
+        // 8. Sample Support Ticket
+        db.collection("support_tickets").document("demo_ticket_1").set(
+            mapOf(
+                "userId" to uid,
+                "reporterName" to "Gimani Demo Desk ($demoEmail)",
+                "category" to "Parcel",
+                "relatedOrderId" to "demo_parcel_2",
+                "description" to "Please confirm fragile canvas packaging pickup window at $demoPhone.",
+                "status" to "open",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+
+        // 9. Kenya Promotions
+        val seedPromos = listOf(
+            Triple("KARIBU200", "KES 200 off your first Nairobi grocery or food order", 200L to 600L),
+            Triple("BODA50", "KES 50 off any Boda Boda express ride in Nairobi", 50L to 150L),
+            Triple("NAIVAS150", "KES 150 off Naivas or Quickmart basket orders", 150L to 1000L)
+        )
+        for ((code, title, amounts) in seedPromos) {
+            db.collection("promotions").document(code).set(
+                mapOf(
+                    "code" to code,
+                    "title" to title,
+                    "discountKes" to amounts.first,
+                    "minOrderKes" to amounts.second,
+                    "active" to true,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+
+        writeAuditLog(
+            uid,
+            "seed_full_demo_data",
+            "tembeza/*",
+            "Seeded 8 boda/taxi riders, 7 restaurants/supermarkets (32 items), rides, food order, 3 parcels, courier, ticket & 3 promos ($demoPhone / $demoEmail)"
+        )
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e

@@ -295,7 +295,7 @@ fun RiderDriverConsoleScreen(
     val riderProfile = (riderProfileState as? UiState.Success)?.data
 
     var fullName by remember(user) { mutableStateOf(user?.fullName ?: "") }
-    var phone by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254712345678" } ?: "+254712345678") }
+    var phone by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254724017554" } ?: "+254724017554") }
     var vehicleType by remember { mutableStateOf("boda") }
     var plateNumber by remember { mutableStateOf("") }
     var vehicleModel by remember { mutableStateOf("") }
@@ -304,7 +304,7 @@ fun RiderDriverConsoleScreen(
     var insurance by remember { mutableStateOf("") }
     var nokName by remember { mutableStateOf("") }
     var nokPhone by remember { mutableStateOf("") }
-    var mpesaPayout by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254712345678" } ?: "+254712345678") }
+    var mpesaPayout by remember(user) { mutableStateOf(user?.phoneNumber?.ifBlank { "+254724017554" } ?: "+254724017554") }
     var withdrawAmount by remember { mutableStateOf("500") }
 
     Scaffold(

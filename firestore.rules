@@ -27,7 +27,7 @@ service cloud.firestore {
     function isBootstrappedAdmin() {
       return isSignedIn() &&
              'email' in request.auth.token &&
-             request.auth.token.email == 'agootooz@gmail.com' &&
+             request.auth.token.email in ['agootooz@gmail.com', 'gimaniart@gmail.com'] &&
              'email_verified' in request.auth.token &&
              request.auth.token.email_verified == true;
     }
@@ -322,12 +322,11 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(riderId) &&
-                       request.auth.uid == riderId &&
-                       incoming().userId == request.auth.uid &&
+                       (request.auth.uid == riderId || isAdmin()) &&
+                       (incoming().userId == request.auth.uid || isAdmin()) &&
                        incoming().keys().hasAll(['userId', 'fullName', 'phoneNumber', 'vehicleType', 'plateNumber', 'onboardingStatus', 'online', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['userId', 'fullName', 'phoneNumber', 'vehicleType', 'plateNumber', 'vehicleModel', 'nationalIdNumber', 'drivingLicenceNumber', 'insurancePolicy', 'nextOfKinName', 'nextOfKinPhone', 'mpesaPayoutPhone', 'onboardingStatus', 'online', 'currentZone', 'rating', 'completedTrips', 'createdAt', 'updatedAt']) &&
-                       incoming().onboardingStatus == 'pending' &&
-                       incoming().online == false &&
+                       (isAdmin() || (incoming().onboardingStatus == 'pending' && incoming().online == false)) &&
                        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        isValidRiderProfile(incoming());

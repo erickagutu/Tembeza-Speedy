@@ -52,6 +52,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.TembezaAiAssistant
+import com.example.core.TembezaConfig
 import com.example.core.TembezaStrings
 import com.example.core.configureAppCheck
 import com.example.data.TembezaCustomerRepository
@@ -125,7 +126,7 @@ private fun TembezaAppRoot() {
         AuthScreen(onAuthSuccess = {})
     } else {
         key(user.uid) {
-            val isBootstrappedAdmin = user.email == "agootooz@gmail.com" && user.isEmailVerified
+            val isBootstrappedAdmin = TembezaConfig.isVerifiedAdminEmail(user.email, user.isEmailVerified)
             val vm: TembezaViewModel = viewModel(
                 key = user.uid,
                 factory = viewModelFactory {
@@ -195,8 +196,15 @@ private fun AuthenticatedSuperAppShell(vm: TembezaViewModel) {
 
     val adminUsersState = vm.adminUsers?.collectAsStateWithLifecycle()?.value
     val adminRidersState = vm.adminRiders?.collectAsStateWithLifecycle()?.value
+    val adminMerchantsState = vm.adminMerchants?.collectAsStateWithLifecycle()?.value
+    val adminRidesState = vm.adminRides?.collectAsStateWithLifecycle()?.value
+    val adminFoodOrdersState = vm.adminFoodOrders?.collectAsStateWithLifecycle()?.value
+    val adminParcelsState = vm.adminParcels?.collectAsStateWithLifecycle()?.value
+    val adminCouriersState = vm.adminCouriers?.collectAsStateWithLifecycle()?.value
+    val adminTicketsState = vm.adminTickets?.collectAsStateWithLifecycle()?.value
     val adminWithdrawalsState = vm.adminWithdrawals?.collectAsStateWithLifecycle()?.value
     val adminPaymentsState = vm.adminPayments?.collectAsStateWithLifecycle()?.value
+    val adminAuditLogsState = vm.adminAuditLogs?.collectAsStateWithLifecycle()?.value
 
     val selectedProductsState by vm.selectedMerchantProducts.collectAsStateWithLifecycle()
     val cartItems by vm.cartItems.collectAsStateWithLifecycle()
@@ -384,13 +392,33 @@ private fun AuthenticatedSuperAppShell(vm: TembezaViewModel) {
                         ActiveSubScreen.ADMIN_CONSOLE -> AdminAndIntegrationsScreen(
                             adminUsersState = adminUsersState,
                             adminRidersState = adminRidersState,
+                            adminMerchantsState = adminMerchantsState,
+                            adminRidesState = adminRidesState,
+                            adminFoodOrdersState = adminFoodOrdersState,
+                            adminParcelsState = adminParcelsState,
+                            adminCouriersState = adminCouriersState,
+                            adminTicketsState = adminTicketsState,
                             adminWithdrawalsState = adminWithdrawalsState,
                             adminPaymentsState = adminPaymentsState,
+                            adminAuditLogsState = adminAuditLogsState,
                             pricingRules = pricingRules,
+                            promotions = promotions,
                             onInitializeMarketplace = vm::adminInitializeMarketplace,
+                            onUpdateUserStatus = vm::adminUpdateUserStatus,
+                            onGrantRole = vm::adminGrantRole,
                             onApproveRider = vm::adminApproveRider,
+                            onToggleRiderOnline = vm::adminToggleRiderOnline,
+                            onUpdateMerchant = vm::adminUpdateMerchant,
+                            onUpdateRideStatus = vm::adminUpdateRideStatus,
+                            onUpdateFoodStatus = vm::adminUpdateFoodStatus,
+                            onUpdateParcelStatus = vm::adminUpdateParcelStatus,
+                            onUpdateCourierStatus = vm::adminUpdateCourierStatus,
+                            onUpdatePaymentStatus = vm::adminUpdatePaymentStatus,
+                            onUpdateWithdrawalStatus = vm::adminUpdateWithdrawalStatus,
+                            onUpdateTicketStatus = vm::adminUpdateTicketStatus,
                             onSavePricingRule = vm::adminSavePricingRule,
                             onCreatePromo = vm::adminCreatePromo,
+                            onTogglePromo = vm::adminTogglePromo,
                             onBack = { subScreen = ActiveSubScreen.NONE }
                         )
 

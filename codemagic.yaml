@@ -1,22 +1,69 @@
-name: Build Android APK
-on: [workflow_dispatch]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+workflows:
+  android-debug-apk:
+    name: Tembeza Chap Chap Debug APK
+    instance_type: linux_x2
+    max_build_duration: 30
+    scripts:
+      - name: Prepare debug keystore (preserves Firebase Google Sign-In SHA-1)
+        script: |
+          if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+            echo "Decoding debug.keystore from Codemagic environment variable DEBUG_KEYSTORE_BASE64"
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+          elif [ -f debug.keystore.base64 ]; then
+            echo "Decoding debug.keystore from repository debug.keystore.base64"
+            base64 -d < debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            echo "WARNING: debug.keystore.base64 missing; generating a temporary keystore."
+            echo "Add the SHA-1/SHA-256 printed below to Firebase Console so Google Sign-In works."
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          echo "=== Debug APK Signing Certificate Fingerprints ==="
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:"
+      - name: Verify Gradle files & Google Services config
+        script: |
+          test -f gradlew || (echo "Missing gradlew" && exit 1)
+          test -f app/google-services.json || (echo "Missing app/google-services.json" && exit 1)
+          if [ ! -f .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+          chmod +x gradlew
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-debug
-          path: app/build/outputs/apk/debug/*.apk
+        script: |
+          ./gradlew :app:assembleDebug
+    artifacts:
+      - app/build/outputs/apk/debug/*.apk
+
+  android-release-apk-aab:
+    name: Tembeza Chap Chap Release APK & AAB
+    instance_type: linux_x2
+    max_build_duration: 45
+    environment:
+      # Configure these as secure variables in Codemagic UI (do NOT commit secrets to git):
+      #   KEYSTORE_BASE64  - base64 of your upload keystore (alias must be "upload")
+      #   STORE_PASSWORD   - keystore store password
+      #   KEY_PASSWORD     - keystore key password
+      vars:
+        KEYSTORE_PATH: "$CM_BUILD_DIR/my-upload-key.jks"
+    scripts:
+      - name: Decode release upload keystore
+        script: |
+          if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${STORE_PASSWORD:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; then
+            echo "ERROR: Set KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD in Codemagic environment variables."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+          echo "=== Release Signing Certificate Fingerprints (add to Firebase Console) ==="
+          keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias upload | grep -E "SHA1:|SHA256:"
+      - name: Prepare environment & build Release APK + AAB
+        script: |
+          if [ ! -f .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease :app:bundleRelease
+    artifacts:
+      - app/build/outputs/apk/release/*.apk
+      - app/build/outputs/bundle/release/*.aab
